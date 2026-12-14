@@ -1,0 +1,567 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Quản lý nhiệt Pin EV &amp; Làm mát Server — Bộ giải IVP thực tế</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f4f6fa;--card:#ffffff;--fg:#14213d;--mut:#5b6682;--line:#cfd6e4;--grid:#e3e8f1;
+  --rk:#2456d8;--vv:#d62f4a;--ok:#1f8a5b;--warn:#d97706;--ex:#14213d;
+  box-sizing:border-box;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0f1524;--card:#161e33;--fg:#e8ecf7;--mut:#9aa6c4;--line:#2b3654;--grid:#1e2742;
+    --rk:#6f95ff;--vv:#ff6b84;--ok:#4cc790;--warn:#fbbf24;--ex:#e8ecf7;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0f1524;--card:#161e33;--fg:#e8ecf7;--mut:#9aa6c4;--line:#2b3654;--grid:#1e2742;
+  --rk:#6f95ff;--vv:#ff6b84;--ok:#4cc790;--warn:#fbbf24;--ex:#e8ecf7;
+}
+*,*::before,*::after{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--fg);font:400 15px/1.55 "Be Vietnam Pro",system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1060px;margin:0 auto;padding:20px 16px 56px}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:14px}
+h1{font-size:clamp(1.35rem,3.6vw,2rem);line-height:1.22;margin:0 0 6px}
+h2{font-size:1.18rem;margin:0 0 6px}
+p{margin:0 0 10px;max-width:78ch}
+.mut{color:var(--mut);font-size:.9rem}
+section{border-top:1px solid var(--line);padding-top:22px;margin-top:26px}
+.ctl{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;margin:10px 0}
+.ctl label{display:flex;align-items:center;gap:8px;font-size:.9rem;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+input[type=range]{accent-color:var(--rk);width:130px}
+input[type=file]{font-size:.84rem;max-width:240px}
+button,select{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer}
+button:hover,select:hover{border-color:var(--fg)}
+button.primary{background:var(--rk);color:#fff;border-color:var(--rk);font-weight:600}
+button.primary:hover{opacity:.92}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;margin:12px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.card .k{font-size:.78rem;color:var(--mut);text-transform:uppercase;letter-spacing:.03em}
+.card .v{font-size:1.22rem;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums}
+.badge{display:inline-block;padding:3px 10px;border-radius:999px;font-size:.82rem;font-weight:600}
+.b-ok{background:rgba(31,138,91,.16);color:var(--ok)}
+.b-warn{background:rgba(217,119,6,.16);color:var(--warn)}
+.b-bad{background:rgba(214,47,74,.16);color:var(--vv)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:800px){.grid2{grid-template-columns:1fr}}
+canvas{width:100%;display:block;background:var(--card);border:1px solid var(--line);border-radius:10px}
+.key{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:.86rem;margin:6px 0}
+.key b{display:inline-block;width:20px;height:0;border-top:3px solid;vertical-align:middle;margin-right:6px}
+output{font-variant-numeric:tabular-nums;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div>
+    <h1>Phòng thí nghiệm Quản lý nhiệt: Pin EV &amp; Làm mát Server</h1>
+    <p class="mut">Ứng dụng mục 7.6 (hệ IVP, Định luật tác dụng khối lượng Arrhenius, Hình thang ẩn + Newton–Jacobian 7.80 và RK4 7.81) để lập lịch sạc pin và lịch quạt server xuất ra CSV.</p>
+  </div>
+  <button id="themeBtn" type="button">Đổi sáng / tối</button>
+</header>
+
+<section id="ev-sec" style="border-top:0;margin-top:6px;padding-top:4px">
+  <h2>1. Sạc nhanh Pin Xe điện &amp; Chống Thermal Runaway (4 biến: SoC, T_core, T_surf, c_SEI)</h2>
+  <p class="mut">So sánh sạc thẳng không kiểm soát (dễ kích hoạt phản ứng tỏa nhiệt SEI theo định luật tác dụng khối lượng) với lịch giảm dòng I(t) &amp; điều khiển quạt u_fan(t) an toàn.</p>
+
+  <div class="ctl">
+    <label>Dung lượng (Ah) <input id="evCap" type="range" min="40" max="200" step="10" value="100"><output id="evCapV">100</output></label>
+    <label>Dòng sạc (A) <input id="evCur" type="range" min="80" max="450" step="10" value="320"><output id="evCurV">320</output></label>
+    <label>Môi trường (°C) <input id="evAmb" type="range" min="15" max="45" step="1" value="34"><output id="evAmbV">34</output></label>
+    <label>Quạt tối đa (W) <input id="evFan" type="range" min="4" max="40" step="2" value="22"><output id="evFanV">22</output></label>
+    <label>Ngưỡng an toàn (°C) <input id="evLim" type="range" min="44" max="65" step="1" value="52"><output id="evLimV">52</output></label>
+    <label>Bước k (s) <input id="evStep" type="range" min="1" max="15" step="1" value="5"><output id="evStepV">5</output></label>
+    <label>Bộ giải
+      <select id="evSolver">
+        <option value="trapezoidal" selected>Hình thang ẩn + Newton</option>
+        <option value="rk4">RK4 vector</option>
+      </select>
+    </label>
+    <button id="evCsvBtn" class="primary" type="button">Tải lịch sạc &amp; quạt (CSV)</button>
+  </div>
+
+  <div id="evBadge" class="badge b-ok">...</div>
+  <div class="cards" id="evCards"></div>
+
+  <div class="grid2">
+    <div>
+      <canvas id="evTempC"></canvas>
+      <div class="key">
+        <span style="color:var(--vv)"><b></b>Không kiểm soát T_core</span>
+        <span style="color:var(--rk)"><b></b>Tối ưu T_core</span>
+        <span style="color:var(--ok)"><b></b>Tối ưu T_surf</span>
+        <span><b style="border-top-style:dashed"></b>Ngưỡng an toàn</span>
+      </div>
+    </div>
+    <div>
+      <canvas id="evCtrlC"></canvas>
+      <div class="key">
+        <span style="color:var(--warn)"><b></b>Dòng sạc I(t) (A)</span>
+        <span style="color:var(--ok)"><b></b>Quạt (%)</span>
+        <span style="color:var(--rk)"><b></b>SoC (%)</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="srv-sec">
+  <h2>2. Làm mát Server từ tải CPU CSV — Hệ cứng (Stiff IVP: RK4 vs Hình thang ẩn)</h2>
+  <p class="mut">Vì hằng số thời gian silicon die rất nhỏ (~0.44 s), khi tăng bước k ≥ 1.5 s thì RK4 mất ổn định và phát nổ, còn Hình thang ẩn + Newton–Jacobian (7.80) vẫn ổn định và bám sát nghiệm chuẩn.</p>
+
+  <div class="ctl">
+    <label>Kịch bản tải
+      <select id="srvPreset">
+        <option value="24h" selected>24h AI/Web Server (như data/server_cpu_load_24h.csv)</option>
+        <option value="burst">Xung tải đột biến 2h (100% liên tục)</option>
+      </select>
+    </label>
+    <label>Hoặc nạp CSV thật <input id="srvFile" type="file" accept=".csv"></label>
+    <label>CPU tối đa (W) <input id="srvCpu" type="range" min="180" max="600" step="20" value="420"><output id="srvCpuV">420</output></label>
+    <label>Quạt tối đa (W) <input id="srvFan" type="range" min="20" max="120" step="5" value="60"><output id="srvFanV">60</output></label>
+    <label>Ngưỡng T_die (°C) <input id="srvLim" type="range" min="70" max="95" step="1" value="85"><output id="srvLimV">85</output></label>
+    <label>Bước k (s) <input id="srvStep" type="range" min="0.5" max="30" step="0.5" value="5"><output id="srvStepV">5.0</output></label>
+    <label><input id="srvCmpRk" type="checkbox" checked> Đối chiếu RK4 (thấy RK4 nổ khi k ≥ 1.5 s)</label>
+    <button id="srvCsvBtn" class="primary" type="button">Tải lịch quạt Server (CSV)</button>
+  </div>
+
+  <div id="srvBadge" class="badge b-ok">...</div>
+  <div class="cards" id="srvCards"></div>
+
+  <div class="grid2">
+    <div>
+      <canvas id="srvTempC"></canvas>
+      <div class="key">
+        <span style="color:var(--vv)"><b></b>Quạt cố định 25%</span>
+        <span style="color:var(--rk)"><b></b>Lịch tối ưu (Hình thang ẩn)</span>
+        <span style="color:var(--warn)"><b></b>RK4 thử tại bước k</span>
+        <span><b style="border-top-style:dashed"></b>Ngưỡng T_die</span>
+      </div>
+    </div>
+    <div>
+      <canvas id="srvCtrlC"></canvas>
+      <div class="key">
+        <span style="color:var(--mut)"><b></b>Tải CPU (%)</span>
+        <span style="color:var(--ok)"><b></b>Lịch quạt (%)</span>
+        <span style="color:var(--warn)"><b></b>Hiệu năng xung (%)</span>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const V = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+$("themeBtn").onclick = () => {
+  const r = document.documentElement;
+  const cur = r.getAttribute("data-theme") || (matchMedia("(prefers-color-scheme:dark)").matches ? "dark" : "light");
+  r.setAttribute("data-theme", cur === "dark" ? "light" : "dark");
+  runEV(); runServer();
+};
+
+// ---------------- Linear algebra & IVP solvers (RK4 7.81 + Implicit Trapezoidal 7.80) ----------------
+function solveLinear(A, b) {
+  const n = b.length, M = A.map((r, i) => [...r, b[i]]);
+  for (let col = 0; col < n; col++) {
+    let piv = col;
+    for (let r = col + 1; r < n; r++) if (Math.abs(M[r][col]) > Math.abs(M[piv][col])) piv = r;
+    [M[col], M[piv]] = [M[piv], M[col]];
+    const diag = Math.abs(M[col][col]) < 1e-12 ? 1e-12 : M[col][col];
+    for (let j = col; j <= n; j++) M[col][j] /= diag;
+    for (let r = 0; r < n; r++) {
+      if (r === col) continue;
+      const fac = M[r][col];
+      for (let j = col; j <= n; j++) M[r][j] -= fac * M[col][j];
+    }
+  }
+  return M.map(r => r[n]);
+}
+
+function rk4Step(f, t, y, k) {
+  const n = y.length;
+  const k1 = f(t, y);
+  const k2 = f(t + k / 2, y.map((v, i) => v + (k / 2) * k1[i]));
+  const k3 = f(t + k / 2, y.map((v, i) => v + (k / 2) * k2[i]));
+  const k4 = f(t + k, y.map((v, i) => v + k * k3[i]));
+  return y.map((v, i) => v + (k / 6) * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]));
+}
+
+function numJacobian(f, t, y, f0) {
+  const n = y.length, J = Array.from({length: n}, () => new Array(n).fill(0));
+  for (let c = 0; c < n; c++) {
+    const h = 1e-6 * Math.max(1, Math.abs(y[c]));
+    const yp = y.slice(); yp[c] += h;
+    const fp = f(t, yp);
+    for (let r = 0; r < n; r++) J[r][c] = (fp[r] - f0[r]) / h;
+  }
+  return J;
+}
+
+function trapezoidalStep(f, t, y, k) {
+  const n = y.length, tn = t + k, fj = f(t, y);
+  let z = y.map((v, i) => v + k * fj[i]);
+  if (!z.every(Number.isFinite)) z = y.slice();
+  let fn = f(tn, z);
+  if (!fn.every(Number.isFinite)) { z = y.slice(); fn = fj.slice(); }
+  for (let it = 0; it < 20; it++) {
+    const g = z.map((v, i) => v - y[i] - 0.5 * k * (fj[i] + fn[i]));
+    const gInf = Math.max(...g.map(Math.abs));
+    const zInf = Math.max(...z.map(Math.abs));
+    if (gInf <= 1e-8 * (1 + zInf)) return z;
+    const Jf = numJacobian(f, tn, z, fn);
+    const Jg = Jf.map((row, r) => row.map((val, c) => (r === c ? 1 : 0) - 0.5 * k * val));
+    const d = solveLinear(Jg, g.map(x => -x));
+    let scale = 1.0;
+    const gN = Math.hypot(...g);
+    for (let ls = 0; ls < 6; ls++) {
+      const zc = z.map((v, i) => v + scale * d[i]);
+      if (zc.every(Number.isFinite)) {
+        const fc = f(tn, zc);
+        if (fc.every(Number.isFinite)) {
+          const gc = zc.map((v, i) => v - y[i] - 0.5 * k * (fj[i] + fc[i]));
+          if (Math.hypot(...gc) <= gN || scale < 0.1) { z = zc; fn = fc; break; }
+        }
+      }
+      scale *= 0.5;
+    }
+    if (Math.max(...d.map(x => Math.abs(scale * x))) <= 1e-8 * (1 + zInf)) return z;
+  }
+  return z;
+}
+
+// ---------------- Canvas plotting helpers ----------------
+function setupCanvas(c, h) {
+  const r = devicePixelRatio || 1, w = c.clientWidth || 460;
+  c.width = Math.round(w * r); c.height = Math.round(h * r);
+  c.style.height = h + "px";
+  const g = c.getContext("2d");
+  g.setTransform(r, 0, 0, r, 0, 0);
+  g.font = '11px "Be Vietnam Pro",system-ui,sans-serif';
+  return [g, w, h];
+}
+
+function drawAxes(g, w, h, L, B, T, R, x0, x1, y0, y1, nx, ny, xLabel, yLabel) {
+  g.strokeStyle = V("--grid"); g.fillStyle = V("--mut"); g.lineWidth = 1;
+  g.textAlign = "right";
+  for (let i = 0; i <= ny; i++) {
+    const val = y0 + (y1 - y0) * i / ny;
+    const py = h - B - (h - B - T) * i / ny;
+    g.beginPath(); g.moveTo(L, py); g.lineTo(w - R, py); g.stroke();
+    g.fillText(val.toFixed(0), L - 5, py + 4);
+  }
+  g.textAlign = "center";
+  for (let i = 0; i <= nx; i++) {
+    const val = x0 + (x1 - x0) * i / nx;
+    const px = L + (w - R - L) * i / nx;
+    g.fillText(val.toFixed(x1 - x0 <= 24 ? 1 : 0), px, h - 8);
+  }
+  g.fillText(xLabel, L + (w - R - L) / 2, h - 22);
+  g.textAlign = "left";
+  g.fillText(yLabel, L + 4, T + 10);
+}
+
+function plotSeries(g, xs, ys, x0, x1, y0, y1, L, B, T, R, w, h, color, lw, dash) {
+  const pw = w - R - L, ph = h - B - T;
+  g.strokeStyle = color; g.lineWidth = lw || 2; g.setLineDash(dash || []);
+  g.beginPath();
+  let started = false;
+  for (let i = 0; i < xs.length; i++) {
+    if (!Number.isFinite(ys[i])) { started = false; continue; }
+    const yc = Math.max(y0 - 0.1 * (y1 - y0), Math.min(y1 + 0.1 * (y1 - y0), ys[i]));
+    const px = L + pw * (xs[i] - x0) / Math.max(1e-9, x1 - x0);
+    const py = h - B - ph * (yc - y0) / Math.max(1e-9, y1 - y0);
+    if (!started) { g.moveTo(px, py); started = true; } else g.lineTo(px, py);
+  }
+  g.stroke(); g.setLineDash([]);
+}
+
+function downloadCSV(rows, filename) {
+  if (!rows.length) return;
+  const cols = Object.keys(rows[0]);
+  const lines = [cols.join(","), ...rows.map(r => cols.map(c => r[c]).join(","))];
+  const blob = new Blob([lines.join("\n")], {type: "text/csv;charset=utf-8;"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+// ---------------- 1. EV BATTERY MODEL ----------------
+let lastEvSchedule = [];
+function runEV() {
+  const cap = +$("evCap").value, reqI = +$("evCur").value, amb = +$("evAmb").value;
+  const fanW = +$("evFan").value, tLim = +$("evLim").value, k = +$("evStep").value;
+  const solver = $("evSolver").value;
+  $("evCapV").textContent = cap; $("evCurV").textContent = reqI; $("evAmbV").textContent = amb;
+  $("evFanV").textContent = fanW; $("evLimV").textContent = tLim; $("evStepV").textContent = k;
+
+  const scale = cap / 100.0;
+  const r25 = 0.0022 / scale, cCore = 1400 * scale, cSurf = 450 * scale, rCs = 0.12;
+  const gPass = 0.6 * Math.pow(scale, 0.6), seiE = 220000 * scale;
+  const makeRhs = (iCmd, fanU) => (t, y) => {
+    const [soc, tc, ts, csei] = y;
+    const effI = soc < 1 ? iCmd : 0;
+    const dsoc = effI / (3600 * cap);
+    const tCl = Math.max(-20, Math.min(200, tc));
+    const rInt = r25 * Math.exp(500 * (1 / (tCl + 273.15) - 1 / 298.15)) * (1 + 0.25 * Math.max(0, soc - 0.8) / 0.2);
+    const qJ = effI * effI * rInt;
+    const tK = Math.max(220, Math.min(900, tc + 273.15));
+    const kSei = 1.0e10 * Math.exp(-98000 / (8.314462618 * tK));
+    const dcSei = -kSei * csei;
+    const qExo = seiE * kSei * Math.max(0, csei);
+    const qCs = (tc - ts) / rCs;
+    const gCool = gPass + 0.28 * fanW * Math.pow(Math.max(0, Math.min(1, fanU)), 0.75);
+    const qAmb = gCool * (ts - amb);
+    return [dsoc, (qJ + qExo - qCs) / cCore, (qCs - qAmb) / cSurf, dcSei];
+  };
+
+  const nSteps = Math.round(3600 / k);
+  let yBase = [0.10, amb, amb, 1.0], yOpt = [0.10, amb, amb, 1.0];
+  const ts = [], tBase = [], tOptCore = [], tOptSurf = [], curArr = [], fanArr = [], socArr = [];
+  lastEvSchedule = [];
+  let fanJ = 0, reachMin = null, derated = 0;
+
+  for (let j = 0; j <= nSteps; j++) {
+    const tMin = j * k / 60;
+    ts.push(tMin);
+    tBase.push(yBase[1]);
+    tOptCore.push(yOpt[1]); tOptSurf.push(yOpt[2]); socArr.push(yOpt[0] * 100);
+
+    let cmdI = 0, fanU = 0.15, status = "COMPLETED";
+    if (yOpt[0] < 0.90) {
+      const tOn = Math.min(amb + 4, tLim - 16), tFull = tLim - 4;
+      fanU = Math.max(0.15, Math.min(1, (yOpt[1] - tOn) / Math.max(4, tFull - tOn)));
+      const tSoft = tLim - 7;
+      let tScale = 1.0;
+      if (yOpt[1] >= tLim) tScale = 0.15;
+      else if (yOpt[1] > tSoft) tScale = 1 - 0.85 * Math.pow((yOpt[1] - tSoft) / (tLim - tSoft), 1.2);
+      const cvScale = yOpt[0] < 0.85 ? 1 : Math.max(0.35, 1 - 0.65 * ((yOpt[0] - 0.85) / 0.15));
+      cmdI = reqI * Math.min(tScale, cvScale);
+      if (yOpt[1] >= 85) status = "CRITICAL_RUNAWAY_RISK";
+      else if (tScale < 0.99) { status = "THERMAL_DERATED"; derated++; }
+      else status = "FAST_CHARGING";
+    } else {
+      if (reachMin === null) reachMin = tMin;
+      fanU = Math.max(0.1, Math.min(0.5, (yOpt[1] - amb - 5) / 25));
+    }
+    curArr.push(cmdI); fanArr.push(fanU * 100);
+    lastEvSchedule.push({
+      time_s: (j * k).toFixed(1), time_min: tMin.toFixed(2),
+      soc_pct: (yOpt[0] * 100).toFixed(2), charge_current_a: cmdI.toFixed(2),
+      fan_duty_pct: (fanU * 100).toFixed(1), fan_power_w: (fanU * fanW).toFixed(2),
+      t_core_c: yOpt[1].toFixed(2), t_surf_c: yOpt[2].toFixed(2), status
+    });
+
+    if (j < nSteps) {
+      fanJ += fanU * fanW * k;
+      const stepFn = solver === "rk4" ? rk4Step : trapezoidalStep;
+      const iBase = yBase[0] < 0.90 ? reqI : 0;
+      yBase = stepFn(makeRhs(iBase, 0.0), j * k, yBase, k);
+      yBase[0] = Math.max(0, Math.min(1, yBase[0])); yBase[3] = Math.max(0, Math.min(1, yBase[3]));
+      yOpt = stepFn(makeRhs(cmdI, fanU), j * k, yOpt, k);
+      yOpt[0] = Math.max(0, Math.min(1, yOpt[0])); yOpt[3] = Math.max(0, Math.min(1, yOpt[3]));
+    }
+  }
+
+  const peakBase = Math.max(...tBase), peakOpt = Math.max(...tOptCore);
+  const seiLoss = (1 - yOpt[3]) * 100;
+  let badgeCls = "b-ok", badgeTxt = "AN TOÀN TOÀN TỐC (Không cần giảm dòng)";
+  if (peakOpt >= 90) { badgeCls = "b-bad"; badgeTxt = "NGUY CƠ THERMAL RUNAWAY — Tăng quạt hoặc giảm dòng!"; }
+  else if (derated > 0) { badgeCls = "b-warn"; badgeTxt = "AN TOÀN NHỜ GIẢM DÒNG CHỦ ĐỘNG (Thermal Derating)"; }
+  $("evBadge").className = "badge " + badgeCls;
+  $("evBadge").textContent = badgeTxt;
+
+  $("evCards").innerHTML = [
+    ["Đỉnh T_core không kiểm soát", peakBase.toFixed(1) + " °C" + (peakBase >= 120 ? " (NỔ SEI)" : "")],
+    ["Đỉnh T_core lịch tối ưu", peakOpt.toFixed(1) + " °C"],
+    ["Đạt 90% SoC sau", reachMin !== null ? reachMin.toFixed(1) + " phút" : "Chưa đạt (" + socArr[socArr.length - 1].toFixed(1) + "%)"],
+    ["Điện quạt / Hao hụt SEI", (fanJ / 3600).toFixed(2) + " Wh · " + seiLoss.toFixed(4) + "%"]
+  ].map(([k, v]) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
+
+  let [g, w, h] = setupCanvas($("evTempC"), 250);
+  const yMax = Math.min(220, Math.max(peakBase, tLim + 15, 90));
+  drawAxes(g, w, h, 42, 34, 14, 12, 0, 60, 15, yMax, 6, 4, "Thời gian (phút)", "°C");
+  plotSeries(g, ts, tBase, 0, 60, 15, yMax, 42, 34, 14, 12, w, h, V("--vv"), 1.8, [6, 4]);
+  plotSeries(g, ts, tOptCore, 0, 60, 15, yMax, 42, 34, 14, 12, w, h, V("--rk"), 2.4);
+  plotSeries(g, ts, tOptSurf, 0, 60, 15, yMax, 42, 34, 14, 12, w, h, V("--ok"), 1.6);
+  plotSeries(g, [0, 60], [tLim, tLim], 0, 60, 15, yMax, 42, 34, 14, 12, w, h, V("--ex"), 1.2, [4, 4]);
+
+  [g, w, h] = setupCanvas($("evCtrlC"), 250);
+  const cMax = Math.max(100, reqI * 1.1);
+  drawAxes(g, w, h, 42, 34, 14, 12, 0, 60, 0, 100, 6, 4, "Thời gian (phút)", "% / tỷ lệ dòng");
+  plotSeries(g, ts, curArr.map(c => 100 * c / cMax), 0, 60, 0, 100, 42, 34, 14, 12, w, h, V("--warn"), 2.2);
+  plotSeries(g, ts, fanArr, 0, 60, 0, 100, 42, 34, 14, 12, w, h, V("--ok"), 1.8);
+  plotSeries(g, ts, socArr, 0, 60, 0, 100, 42, 34, 14, 12, w, h, V("--rk"), 2.0);
+}
+
+// ---------------- 2. SERVER STIFF MODEL ----------------
+const PRESET_24H = [
+  [0,18,23.5],[30,15,23.2],[60,15,23],[120,20,22.8],[180,22,22.8],[240,25,23],
+  [300,32,23.5],[360,48,24.2],[420,64,25],[480,78,26],[540,88,27],[600,92,28],
+  [660,96,29],[720,98,30.2],[780,100,31],[840,95,31.2],[900,88,30.5],[960,82,29.5],
+  [1020,76,28.5],[1080,85,27.8],[1140,94,27],[1200,72,26.2],[1260,50,25.5],[1320,35,24.8],[1380,24,24.2],[1440,20,23.8]
+];
+const PRESET_BURST = [
+  [0,20,25],[10,25,25.2],[15,98,26],[45,100,27.5],[75,100,28.5],[90,45,28],[120,25,27]
+];
+let customServerProfile = null;
+let lastSrvSchedule = [];
+
+function interpProfile(pts, tMin) {
+  if (tMin <= pts[0][0]) return [pts[0][1] / 100, pts[0][2]];
+  if (tMin >= pts[pts.length - 1][0]) { const l = pts[pts.length - 1]; return [l[1] / 100, l[2]]; }
+  for (let i = 0; i < pts.length - 1; i++) {
+    if (tMin >= pts[i][0] && tMin <= pts[i + 1][0]) {
+      const f = (tMin - pts[i][0]) / Math.max(1e-9, pts[i + 1][0] - pts[i][0]);
+      return [(pts[i][1] + f * (pts[i + 1][1] - pts[i][1])) / 100, pts[i][2] + f * (pts[i + 1][2] - pts[i][2])];
+    }
+  }
+  return [0.2, 25];
+}
+
+function runServer() {
+  const pts = customServerProfile || ($("srvPreset").value === "24h" ? PRESET_24H : PRESET_BURST);
+  const pMax = +$("srvCpu").value, fanW = +$("srvFan").value, tLim = +$("srvLim").value;
+  let k = +$("srvStep").value;
+  const cmpRk = $("srvCmpRk").checked;
+  $("srvCpuV").textContent = pMax; $("srvFanV").textContent = fanW;
+  $("srvLimV").textContent = tLim; $("srvStepV").textContent = k.toFixed(1);
+
+  const durS = (pts[pts.length - 1][0] - pts[0][0]) * 60;
+  // Giữ tổng số bước trong trình duyệt mượt (<= 2500 bước cho vẽ live) bằng bước hiệu dụng nếu người dùng chọn k quá nhỏ trên 24h
+  const simK = Math.max(k, durS / 2200);
+  const nSteps = Math.max(2, Math.round(durS / simK));
+  const t0Min = pts[0][0], t1Min = pts[pts.length - 1][0];
+  const makeSrvRhs = (load, fanU, amb, throt) => (t, y) => {
+    const [td, ts, tc] = y;
+    const uLoad = Math.max(0, Math.min(1, load)) * Math.max(0.2, Math.min(1, throt));
+    const pCpu = 55 + (pMax - 55) * uLoad + 18 * Math.exp(0.024 * Math.max(-40, Math.min(120, td - 60)));
+    const fScale = fanW / 60;
+    const gSc = 3.0 + 28 * fScale * Math.pow(fanU, 0.8);
+    const gCa = 14 + 46 * fScale * Math.pow(fanU, 0.8);
+    const qDs = (td - ts) / 0.055, qSc = gSc * (ts - tc), qCa = gCa * (tc - amb);
+    return [(pCpu - qDs) / 8, (qDs - qSc) / 350, (qSc - qCa) / 1800];
+  };
+
+  const [, amb0] = interpProfile(pts, t0Min);
+  let yBase = [amb0 + 12, amb0 + 6, amb0 + 2], yOpt = yBase.slice(), yRk = yBase.slice();
+  const xs = [], dBase = [], dOpt = [], dRk = [], loadArr = [], fanArr = [], throtArr = [];
+  lastSrvSchedule = [];
+  let fanJ = 0, throtMin = 0, rkExploded = false;
+
+  for (let j = 0; j <= nSteps; j++) {
+    const tMin = t0Min + j * simK / 60;
+    const [load, amb] = interpProfile(pts, tMin);
+    const fanU = Math.max(0.2, Math.min(1, Math.max((yOpt[0] - (tLim - 32)) / Math.max(5, tLim - 6 - (tLim - 32)), 0.2 + 0.35 * load)));
+    let throt = 1.0, status = "NORMAL";
+    if (yOpt[0] >= tLim) { throt = 0.55; status = "THERMAL_THROTTLED"; }
+    else if (yOpt[0] > tLim - 4) { throt = 1 - 0.45 * ((yOpt[0] - (tLim - 4)) / 4); status = "PREVENTIVE_THROTTLE"; }
+
+    xs.push(tMin / 60);
+    dBase.push(yBase[0]); dOpt.push(yOpt[0]);
+    dRk.push(rkExploded ? NaN : yRk[0]);
+    loadArr.push(load * 100); fanArr.push(fanU * 100); throtArr.push(throt * 100);
+    lastSrvSchedule.push({
+      time_min: tMin.toFixed(2), cpu_load_pct: (load * 100).toFixed(1), ambient_c: amb.toFixed(2),
+      fan_duty_pct: (fanU * 100).toFixed(1), fan_power_w: (fanU * fanW).toFixed(2),
+      throttle_pct: (throt * 100).toFixed(1), t_die_c: yOpt[0].toFixed(2),
+      t_sink_c: yOpt[1].toFixed(2), t_coolant_c: yOpt[2].toFixed(2), status
+    });
+
+    if (j < nSteps) {
+      fanJ += fanU * fanW * simK;
+      if (throt < 0.995) throtMin += simK / 60;
+      yBase = trapezoidalStep(makeSrvRhs(load, 0.25, amb, 1.0), j * simK, yBase, simK);
+      yOpt = trapezoidalStep(makeSrvRhs(load, fanU, amb, throt), j * simK, yOpt, simK);
+      if (cmpRk && !rkExploded) {
+        // Tiến RK4 đồng bộ trên đúng khoảng simK bằng số bước con theo bước k người dùng chọn
+        const sub = Math.max(1, Math.round(simK / k));
+        const kRk = simK / sub;
+        for (let s = 0; s < sub; s++) {
+          const tSubMin = tMin + (s * kRk) / 60;
+          const [lSub, aSub] = interpProfile(pts, tSubMin);
+          const fRk = Math.max(0.2, Math.min(1, Math.max((yRk[0] - (tLim - 32)) / Math.max(5, tLim - 6 - (tLim - 32)), 0.2 + 0.35 * lSub)));
+          let thRk = 1.0;
+          if (yRk[0] >= tLim) thRk = 0.55;
+          else if (yRk[0] > tLim - 4) thRk = 1 - 0.45 * ((yRk[0] - (tLim - 4)) / 4);
+          yRk = rk4Step(makeSrvRhs(lSub, fRk, aSub, thRk), j * simK + s * kRk, yRk, kRk);
+          if (!yRk.every(Number.isFinite) || Math.abs(yRk[0]) > 400) { rkExploded = true; break; }
+        }
+      }
+    }
+  }
+
+  const peakBase = Math.max(...dBase), peakOpt = Math.max(...dOpt);
+  $("srvBadge").className = "badge " + (rkExploded ? "b-warn" : (peakOpt <= tLim + 1 ? "b-ok" : "b-bad"));
+  $("srvBadge").textContent = rkExploded
+    ? `HỆ CỨNG (k = ${k.toFixed(1)}s > 1.2s): RK4 PHÁT NỔ — Hình thang ẩn + Newton vẫn ổn định!`
+    : (peakOpt <= tLim + 1 ? "AN TOÀN — Không cần giảm xung hoặc kiểm soát tốt trong ngưỡng" : "CẢNH BÁO QUÁ NHIỆT");
+
+  $("srvCards").innerHTML = [
+    ["Quạt cố định 25% (T_die max)", peakBase.toFixed(1) + " °C"],
+    ["Lịch tối ưu (T_die max)", peakOpt.toFixed(1) + " °C"],
+    ["Công suất quạt TB / Tổng điện", (fanJ / Math.max(1, durS)).toFixed(1) + " W · " + (fanJ / 3600).toFixed(1) + " Wh"],
+    ["Giảm xung / Trạng thái RK4", throtMin.toFixed(1) + " phút · " + (rkExploded ? "RK4 NỔ" : "RK4 OK")]
+  ].map(([k, v]) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
+
+  const x0 = t0Min / 60, x1 = t1Min / 60;
+  const yMax = Math.max(tLim + 12, peakBase + 5, 95);
+  let [g, w, h] = setupCanvas($("srvTempC"), 250);
+  drawAxes(g, w, h, 42, 34, 14, 12, x0, x1, 20, yMax, 6, 4, "Thời gian (giờ)", "°C");
+  plotSeries(g, xs, dBase, x0, x1, 20, yMax, 42, 34, 14, 12, w, h, V("--vv"), 1.8, [6, 4]);
+  plotSeries(g, xs, dOpt, x0, x1, 20, yMax, 42, 34, 14, 12, w, h, V("--rk"), 2.3);
+  if (cmpRk) plotSeries(g, xs, dRk, x0, x1, 20, yMax, 42, 34, 14, 12, w, h, V("--warn"), 1.6);
+  plotSeries(g, [x0, x1], [tLim, tLim], x0, x1, 20, yMax, 42, 34, 14, 12, w, h, V("--ex"), 1.2, [4, 4]);
+
+  [g, w, h] = setupCanvas($("srvCtrlC"), 250);
+  drawAxes(g, w, h, 42, 34, 14, 12, x0, x1, 0, 105, 6, 4, "Thời gian (giờ)", "%");
+  plotSeries(g, xs, loadArr, x0, x1, 0, 105, 42, 34, 14, 12, w, h, V("--mut"), 1.5);
+  plotSeries(g, xs, fanArr, x0, x1, 0, 105, 42, 34, 14, 12, w, h, V("--ok"), 2.1);
+  plotSeries(g, xs, throtArr, x0, x1, 0, 105, 42, 34, 14, 12, w, h, V("--warn"), 1.8, [5, 3]);
+}
+
+$("srvFile").onchange = e => {
+  const file = e.target.files[0]; if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const lines = reader.result.trim().split(/\r?\n/);
+    const hdr = lines[0].split(",").map(s => s.trim());
+    const iMin = hdr.indexOf("time_min"), iSec = hdr.indexOf("time_s"), iHr = hdr.indexOf("hour");
+    const iT = iMin >= 0 ? iMin : (iSec >= 0 ? iSec : iHr);
+    const tScale = iMin >= 0 ? 1 : (iSec >= 0 ? 1 / 60 : (iHr >= 0 ? 60 : 1));
+    const iLPct = hdr.indexOf("cpu_load_pct"), iLFrac = hdr.indexOf("cpu_load");
+    const iL = iLPct >= 0 ? iLPct : iLFrac;
+    const lScale = iLPct >= 0 ? 1 : (iLFrac >= 0 ? 100 : 1);
+    const iA = hdr.indexOf("ambient_c");
+    const parsed = [];
+    for (let i = 1; i < lines.length; i++) {
+      const cols = lines[i].split(","); if (cols.length < 2) continue;
+      const tVal = parseFloat(cols[iT >= 0 ? iT : 0]) * tScale;
+      const lVal = parseFloat(cols[iL >= 0 ? iL : 1]) * lScale;
+      const aVal = iA >= 0 ? parseFloat(cols[iA]) : 26;
+      if (Number.isFinite(tVal) && Number.isFinite(lVal)) parsed.push([tVal, Math.max(0, Math.min(100, lVal)), Number.isFinite(aVal) ? aVal : 26]);
+    }
+    parsed.sort((a, b) => a[0] - b[0]);
+    if (parsed.length >= 2) { customServerProfile = parsed; runServer(); }
+  };
+  reader.readAsText(file);
+};
+
+["evCap","evCur","evAmb","evFan","evLim","evStep","evSolver"].forEach(id => $(id).oninput = runEV);
+["srvPreset","srvCpu","srvFan","srvLim","srvStep","srvCmpRk"].forEach(id => $(id).oninput = () => {
+  if (id === "srvPreset") customServerProfile = null;
+  runServer();
+});
+$("evCsvBtn").onclick = () => downloadCSV(lastEvSchedule, "ev_pin_lich_sac_quat.csv");
+$("srvCsvBtn").onclick = () => downloadCSV(lastSrvSchedule, "server_lich_quat.csv");
+addEventListener("resize", () => { runEV(); runServer(); });
+runEV(); runServer();
+</script>
+</body>
+</html>

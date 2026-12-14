@@ -1,0 +1,12 @@
+{
+  "name": "Sac nhanh pin xe dien 100 Ah - ngay nang nong",
+  "capacity_ah": 100.0,
+  "charge_current_a": 320.0,
+  "ambient_c": 34.0,
+  "max_fan_watts": 22.0,
+  "t_limit_c": 52.0,
+  "soc0": 0.10,
+  "target_soc": 0.90,
+  "max_minutes": 60.0,
+  "step_s": 5.0
+}
